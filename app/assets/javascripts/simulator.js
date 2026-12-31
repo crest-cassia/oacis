@@ -340,7 +340,10 @@
   }
 
   function validate_filter_value(type, val) {
-    if (!val) { return "must not be empty"; }
+    if (type === "Selection") {
+      if (!Array.isArray(val) || val.length === 0) { return "select at least one option"; }
+    }
+    else if (!val) { return "must not be empty"; }
     else if (type=="Integer") {
       if (val.search(/^[-]?[0-9]+$/) != 0) { return "must be an Integer"; }
     }
@@ -349,6 +352,77 @@
     }
 
     return false;
+  }
+
+  function update_filter_value_field(row, value) {
+    const selected = row.find('select#param option:selected');
+    const type = selected.data('param-type');
+    let currentValue;
+    if (value !== undefined) {
+      currentValue = value;
+    } else if (type === "Selection" && row.find('[name=value]').is(':checkbox')) {
+      currentValue = row.find('[name=value]:checked').map(function() { return this.value; }).get();
+    } else {
+      currentValue = row.find('[name=value]').val();
+    }
+    const container = row.find('#select_value_form');
+
+    if (type === "Selection") {
+      const options = JSON.parse(selected.attr('data-param-options') || '[]');
+      const selectedValues = Array.isArray(currentValue) ? currentValue : (currentValue == null ? [] : [String(currentValue)]);
+      const checkboxGroup = $('<div>');
+      options.forEach(function(option) {
+        const checkbox = $('<input>', {type: 'checkbox', name: 'value', value: option});
+        checkbox.prop('checked', selectedValues.includes(option));
+        checkboxGroup.append(
+          $('<div>', {class: 'checkbox'}).append(
+            $('<label>').append(checkbox).append(document.createTextNode(' ' + option))
+          )
+        );
+      });
+      container.empty().append(checkboxGroup);
+    } else {
+      const input = $('<input>', {type: 'text', id: 'value', name: 'value', class: 'form-control'});
+      input.val(Array.isArray(currentValue) ? currentValue[0] : (currentValue == null ? '' : currentValue));
+      container.empty().append(input);
+    }
+  }
+
+  function update_filter_parameter_options(container, newRow) {
+    const selects = container.find('select#param');
+    const selectedKeys = new Set();
+    selects.each(function() {
+      const row = $(this).closest('.row');
+      const selected = $(this).find('option:selected');
+      if (selected.data('param-type') === "Selection" &&
+          (row.data('selection-filter-applied') || row.find('[name=value]:checked').length > 0)) {
+        selectedKeys.add(this.value);
+      }
+    });
+
+    let parameterChanged = false;
+    if (newRow) {
+      const select = newRow.find('select#param');
+      const selected = select.find('option:selected');
+      if (selected.data('param-type') === "Selection" && selectedKeys.has(select.val())) {
+        const available = select.find('option').filter(function() {
+          return !selectedKeys.has(this.value);
+        }).first();
+        select.val(available.length ? available.val() : null);
+        parameterChanged = true;
+      }
+    }
+
+    selects.each(function() {
+      const currentValue = this.value;
+      $(this).find('option').each(function() {
+        const isUsedElsewhere = selectedKeys.has(this.value) && this.value !== currentValue;
+        const unavailable = this.dataset.paramType === "Selection" && isUsedElsewhere;
+        $(this).prop('hidden', unavailable).prop('disabled', unavailable);
+      });
+    });
+
+    return parameterChanged;
   }
 
   function validate_filter_name(name) {
@@ -364,5 +438,7 @@
   OACIS.show_loading_spin_arc = show_loading_spin_arc;
   OACIS.draw_progress_overview = draw_progress_overview;
   OACIS.validate_filter_value = validate_filter_value;
+  OACIS.update_filter_value_field = update_filter_value_field;
+  OACIS.update_filter_parameter_options = update_filter_parameter_options;
   OACIS.validate_filter_name = validate_filter_name;
 })();

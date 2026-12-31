@@ -6,7 +6,7 @@
     %form.form_inline#filter_form{'data-current-q': q.to_json}
       .row
         .form-group.col-md-3.filter_form_field#select_param_form
-          - options = simulator.parameter_definitions.map {|x| [x.key, x.key, {'data-param-type': x.type}] }
+          - options = simulator.parameter_definitions.map {|x| [x.key, x.key, {'data-param-type': x.type, 'data-param-options': x.options_array.to_json}] }
           = select_tag "param", options_for_select(options), class: 'form-control'
         .form-group.col-md-2.filter_form_field#select_matcher_form
           = select_tag "matcher", options_for_select(["",""]), class: 'form-control'
@@ -28,7 +28,7 @@
 :javascript
   function update_matcher_select(row) {
     const type = row.find('select#param option:selected').data('param-type');
-    let matcher_val, matcher_text;
+    let matcher_val = [], matcher_text = [];
     if(type == "Integer" || type == "Float") {
       matcher_val = #{raw ParameterSetFilter::NumTypeMatchers.to_json};
       matcher_text = #{raw ParameterSetFilter::NumTypeMatcherStrings.to_json};
@@ -38,6 +38,9 @@
     } else if(type == "Object") {
       matcher_val = #{raw ParameterSetFilter::ObjectTypeMatchers.to_json};
       matcher_text = #{raw ParameterSetFilter::ObjectTypeMatcherStrings.to_json};
+    } else if(type == "Selection") {
+      matcher_val = #{raw ParameterSetFilter::SelectionTypeMatchers.to_json};
+      matcher_text = #{raw ParameterSetFilter::SelectionTypeMatcherStrings.to_json};
     }
     const sel_matcher = row.find('select#matcher');
     sel_matcher.empty();
@@ -57,24 +60,45 @@
         const val = condition[2];
         const appended = $(field).appendTo('#filter_form');
         appended.find('select#param').val(key);
-        appended.find('input#value').val(val);
+        const type = appended.find('select#param option:selected').data('param-type');
+        if (key != null && type == "Selection") {
+          appended.data('selection-filter-applied', true);
+        }
         update_matcher_select(appended);
-        appended.find('select#matcher').val(matcher);
+        const selectedMatcher = type == "Selection" && matcher == "eq" ? "in" : matcher;
+        OACIS.update_filter_value_field(appended, val);
+        appended.find('select#matcher').val(selectedMatcher);
+        OACIS.update_filter_parameter_options($('#filter_form'));
       }
     });
     // when '+' icon is clicked
     $('#add_field_btn').click(function() {
       const appended = $(field).appendTo('#filter_form');
       update_matcher_select(appended);
+      OACIS.update_filter_value_field(appended);
+      if (OACIS.update_filter_parameter_options($('#filter_form'), appended)) {
+        update_matcher_select(appended);
+        OACIS.update_filter_value_field(appended);
+      }
     });
     // when 'x' icon is clicked
     $('#filter_form').on("click", "#delete_field_btn", function() {
       $(this).closest('.row').remove();
+      OACIS.update_filter_parameter_options($('#filter_form'));
     })
     // when key is changed
     $("#filter_form").on("change", "#select_param_form select", function() {
       const row = $(this).closest('.row');
+      row.data('selection-filter-applied', $(this).find('option:selected').data('param-type') == "Selection");
       update_matcher_select(row);
+      OACIS.update_filter_value_field(row);
+      OACIS.update_filter_parameter_options($('#filter_form'));
+    });
+    $('#filter_form').on("change", '[name=value]:checkbox', function() {
+      if (this.checked) {
+        $(this).closest('.row').data('selection-filter-applied', true);
+        OACIS.update_filter_parameter_options($('#filter_form'));
+      }
     });
     // when ok is clicked
     $('#parameter_filter_ok').on('click', function() {
@@ -84,8 +108,10 @@
         const param = $(o).find('select#param').val();
         const type = $(o).find('select#param option:selected').data('param-type');
         const matcher = $(o).find('select#matcher').val();
-        const val = $(o).find('input#value').val();
-        const err = OACIS.validate_filter_value(type, val);
+        const val = type == "Selection" ?
+          $(o).find('[name=value]:checked').map(function() { return this.value; }).get() :
+          $(o).find('[name=value]').val();
+        const err = !param ? "select a parameter" : OACIS.validate_filter_value(type, val);
         if(err) {
           $(o).find('#error_message').text(err);
           has_error = true;

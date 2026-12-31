@@ -70,6 +70,56 @@ describe ParameterSetFilter do
     end
   end
 
+  describe "when filtering a Selection parameter" do
+    let(:simulator) do
+      FactoryBot.create(
+        :simulator,
+        parameter_definitions: [
+          ParameterDefinition.new(key: "mode", type: "Selection", options: "fast\naccurate")
+        ],
+        parameter_sets_count: 0,
+        runs_count: 0,
+        analyzers_count: 0
+      )
+    end
+
+    it "matches any selected option" do
+      fast = simulator.parameter_sets.create!(v: {"mode" => "fast"})
+      accurate = simulator.parameter_sets.create!(v: {"mode" => "accurate"})
+      simulator.parameter_sets.create!(v: {"mode" => "slow"})
+      filter = simulator.parameter_set_filters.build(conditions: [["mode", "in", ["fast", "accurate"]]])
+
+      expect(filter).to be_valid
+      expect(filter.parameter_sets.map(&:id)).to match_array([fast.id, accurate.id])
+    end
+
+    it "rejects a value not in the parameter's options" do
+      filter = simulator.parameter_set_filters.build(conditions: [["mode", "in", ["fast", "slow"]]])
+
+      expect(filter).to_not be_valid
+    end
+
+    it "requires at least one selected option" do
+      filter = simulator.parameter_set_filters.build(conditions: [["mode", "in", []]])
+
+      expect(filter).to_not be_valid
+    end
+
+    it "keeps supporting saved equality filters" do
+      fast = simulator.parameter_sets.create!(v: {"mode" => "fast"})
+      filter = simulator.parameter_set_filters.build(conditions: [["mode", "eq", "fast"]])
+
+      expect(filter).to be_valid
+      expect(filter.parameter_sets.map(&:id)).to eq([fast.id])
+    end
+
+    it "does not allow string matching" do
+      filter = simulator.parameter_set_filters.build(conditions: [["mode", "match", "fast"]])
+
+      expect(filter).to_not be_valid
+    end
+  end
+
   describe ".format" do
 
     it "formats a readable string from a condition" do
