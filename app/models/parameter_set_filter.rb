@@ -13,6 +13,8 @@ class ParameterSetFilter
   StringTypeMatchers = ["match", "start_with", "end_with", "include"]
   ObjectTypeMatchers = ["eq"]
   ObjectTypeMatcherStrings = ["=="]
+  SelectionTypeMatchers = ["in"]
+  SelectionTypeMatcherStrings = ["is any of"]
 
   def validate_format_of_conditions
     unless !self.conditions.blank? && self.conditions.is_a?(Array)
@@ -38,6 +40,13 @@ class ParameterSetFilter
         self.errors.add(:conditions, "#{key}: #{val.inspect} must be a #{type}") unless val.is_a?(Numeric)
       elsif type == 'Object'
         self.errors.add(:conditions, "#{key}: #{val.inspect} must be a #{type}") unless val.is_a?(Hash)
+      elsif type == 'Selection'
+        if matcher == "in"
+          valid_values = val.is_a?(Array) && val.any? && val.all? {|option| pd.options_array.include?(option)}
+          self.errors.add(:conditions, "#{key}: #{val.inspect} must contain one or more valid options") unless valid_values
+        else
+          self.errors.add(:conditions, "#{key}: #{val.inspect} is not included in options") unless pd.options_array.include?(val)
+        end
       end
     end
   end
@@ -71,6 +80,8 @@ class ParameterSetFilter
       StringTypeMatchers
     when "Object"
       ObjectTypeMatchers
+    when "Selection"
+      SelectionTypeMatchers + ObjectTypeMatchers
     else
       raise "not supported type"
     end
@@ -97,8 +108,13 @@ class ParameterSetFilter
       defn = simulator.parameter_definition_for(key)
       type = defn.type
       # cast value to the specified type
-      casted_val = ParametersUtil.cast_value(val, type)
-      self.errors.add(key, "'#{val}' is not valid as a #{type}") if casted_val.nil?
+      if type == "Selection" && matcher == "in"
+        casted_val = val.is_a?(Array) ? val.map {|option| ParametersUtil.cast_value(option, type)} : nil
+        self.errors.add(key, "'#{val}' is not a valid selection list") unless casted_val.is_a?(Array) && casted_val.none?(&:nil?)
+      else
+        casted_val = ParametersUtil.cast_value(val, type)
+        self.errors.add(key, "'#{val}' is not valid as a #{type}") if casted_val.nil?
+      end
       a[2] = casted_val
     end
   end
@@ -111,6 +127,8 @@ class ParameterSetFilter
       return "#{key} #{s} #{val}"
     elsif self::StringTypeMatchers.index(matcher)
       return "#{key} #{matcher} #{val}"
+    elsif matcher == "in"
+      return "#{key} #{SelectionTypeMatcherStrings.first} #{val.join(', ')}"
     elsif idx = self::ObjectTypeMatchers.index(matcher)
       s = self::ObjectTypeMatcherStrings[idx]
       return "#{key} #{s} #{val}"
